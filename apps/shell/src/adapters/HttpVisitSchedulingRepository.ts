@@ -193,12 +193,12 @@ export class HttpVisitSchedulingRepository implements VisitSchedulingRepository 
       if (error instanceof GatewayHttpError) {
         if (error.status === 401) {
           throw new Error(
-            "Authentication required (401). Sign in with Keycloak or attach a valid Bearer JWT before scheduling a visit."
+            "Authentication required (401). Sign in from /auth or Keycloak before scheduling a visit."
           );
         }
         if (error.status === 403) {
           throw new Error(
-            "Access denied (403). Your current Keycloak role does not allow scheduling this visit."
+            "Access denied (403). Your current account role does not allow scheduling this visit."
           );
         }
         if (error.status === 409) {

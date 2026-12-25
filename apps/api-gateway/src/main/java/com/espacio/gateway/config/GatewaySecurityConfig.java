@@ -33,8 +33,9 @@ public class GatewaySecurityConfig {
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
-                        .pathMatchers(HttpMethod.GET, "/api/v1/public/listings/**").permitAll()
-                        .pathMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/v1/public/listings/**", "/api/v1/public/properties/**").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe", "/api/v1/webhooks/deuna").permitAll()
                         .anyExchange().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2

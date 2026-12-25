@@ -9,51 +9,29 @@ import {
 } from "../schemas/visitScheduling.schema";
 import type { VisitSchedulingRepository } from "../ports/VisitSchedulingRepository";
 import { HttpVisitSchedulingRepository } from "../adapters/HttpVisitSchedulingRepository";
+import { EscrowPaymentPanel } from "../components/EscrowPaymentPanel";
+import { QrIcon, ShieldCheckIcon, WalletIcon } from "../components/Icons";
+import { useSelectedPropertyId } from "../stores/useShellStore";
 import { useVisitSchedulingViewModel } from "../viewmodels/useVisitSchedulingViewModel";
 
-/**
- * Select option used by the property selector.
- * `id` is the real property identifier sent to the backend.
- */
 export interface PropertyOption {
-  /** Property unique identifier. */
   id: string;
-  /** Human-readable label shown in the selector. */
   label: string;
 }
 
-/**
- * Props for {@link VisitSchedulingView}.
- */
 export interface VisitSchedulingViewProps {
-  /** Repository implementation injected by the composition root (DIP). Defaults to HTTP gateway adapter. */
   repository?: VisitSchedulingRepository;
-  /**
-   * Existing properties available for scheduling.
-   * Defaults to a small local list for demo/testing.
-   */
   properties?: PropertyOption[];
 }
 
 const defaultVisitSchedulingRepository = new HttpVisitSchedulingRepository();
 
-/**
- * Fallback property options used when the live catalog is unavailable.
- * Uses syntactically valid UUIDs so the backend can validate the request format.
- * Live catalog options are preferred when the Gateway responds.
- */
 const DEFAULT_PROPERTIES: PropertyOption[] = [
   { id: "00000000-0000-4000-8000-000000000001", label: "Fallback property (QA/DEV UUID 0001)" },
   { id: "00000000-0000-4000-8000-000000000002", label: "Fallback property (QA/DEV UUID 0002)" },
   { id: "00000000-0000-4000-8000-000000000003", label: "Fallback property (QA/DEV UUID 0003)" },
 ];
 
-/**
- * Returns tomorrow's date in `YYYY-MM-DD` format.
- * Used as a sensible default value for the date input.
- *
- * @returns ISO date string (date only).
- */
 function getTomorrowDate(): string {
   const date = new Date();
   date.setDate(date.getDate() + 1);
@@ -61,30 +39,20 @@ function getTomorrowDate(): string {
 }
 
 /**
- * Visit Scheduling form view (FE-17 Phase A, GPWP-118).
- *
- * Renders the React Hook Form + Zod validated form for scheduling a visit
- * against an existing property. The component delegates submission state to
- * {@link useVisitSchedulingViewModel} and renders field-level validation errors.
- *
- * Notes:
- * - `main.tsx` / app wiring is intentionally not changed in Phase A.
- * - TanStack Query offline mutation integration will be added in FE-17 Phase B (GPWP-118).
- *
- * @param props - Component props.
- * @returns Visit scheduling section UI.
+ * Visit Scheduling + Deuna Escrow + Bilateral QR Check-In flow.
  */
 export function VisitSchedulingView({
   repository = defaultVisitSchedulingRepository,
   properties = DEFAULT_PROPERTIES,
 }: VisitSchedulingViewProps) {
+  const selectedPropertyId = useSelectedPropertyId();
   const vm = useVisitSchedulingViewModel(repository);
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
 
   const form = useForm<VisitSchedulingInput>({
     resolver: zodResolver(visitSchedulingSchema),
     defaultValues: {
-      propertyId: "",
+      propertyId: selectedPropertyId ?? "",
       visitDate: getTomorrowDate(),
       timeSlot: "09:00-10:00",
       visitorName: "",
@@ -95,13 +63,6 @@ export function VisitSchedulingView({
     mode: "onBlur",
   });
 
-  /**
-   * Handles valid form submission.
-   * Sends data through the ViewModel and resets personal fields while preserving
-   * the selected property/date/slot for faster consecutive bookings.
-   *
-   * @param values - Validated visit scheduling form values.
-   */
   const onSubmit = async (values: VisitSchedulingInput) => {
     setSubmittedEmail(null);
     const accepted = await vm.submit(values);
@@ -121,166 +82,209 @@ export function VisitSchedulingView({
   };
 
   return (
-    <section aria-label="Visit Scheduling" style={{ marginBottom: "1.5rem" }}>
-      <Card>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: "0.5rem",
-            marginBottom: "0.5rem",
-          }}
-        >
-          <h2 style={{ margin: 0, color: vm.tokens.primary }}>Schedule Visit</h2>
-          <span data-testid="visit-network-indicator">
-            <Badge tone={vm.isQueuedOffline || !vm.isOnline ? "danger" : "success"}>
-              {vm.isQueuedOffline || !vm.isOnline
-                ? "Queued offline — will sync automatically when reconnected"
-                : "Online"}
-            </Badge>
-          </span>
-        </div>
-        <p style={{ color: vm.tokens.muted, marginTop: 0 }}>
-          Book a verified visit for an existing property. Fields marked with * are required.
-        </p>
-
-        <form onSubmit={form.handleSubmit(onSubmit)} noValidate style={{ display: "grid", gap: "0.75rem" }}>
-          <Select
-            id="visit-property-select"
-            label="Property *"
-            aria-label="Property"
-            options={[
-              { value: "", label: "Select an existing property" },
-              ...properties.map((p) => ({ value: p.id, label: p.label })),
-            ]}
-            error={form.formState.errors.propertyId?.message}
-            {...form.register("propertyId")}
-          />
-
-          <Input
-            id="visit-date-input"
-            label="Visit date *"
-            aria-label="Visit date"
-            type="date"
-            error={form.formState.errors.visitDate?.message}
-            {...form.register("visitDate")}
-          />
-
-          <Select
-            id="visit-slot-select"
-            label="Time slot *"
-            aria-label="Time slot"
-            options={VISIT_TIME_SLOTS.map((slot) => ({ value: slot, label: slot }))}
-            error={form.formState.errors.timeSlot?.message}
-            {...form.register("timeSlot")}
-          />
-
-          <Input
-            id="visit-name-input"
-            label="Full name *"
-            aria-label="Full name"
-            type="text"
-            error={form.formState.errors.visitorName?.message}
-            {...form.register("visitorName")}
-          />
-
-          <Input
-            id="visit-email-input"
-            label="Email *"
-            aria-label="Email"
-            type="email"
-            error={form.formState.errors.visitorEmail?.message}
-            {...form.register("visitorEmail")}
-          />
-
-          <Input
-            id="visit-phone-input"
-            label="Phone *"
-            aria-label="Phone"
-            type="tel"
-            placeholder="+593 99 999 9999"
-            error={form.formState.errors.visitorPhone?.message}
-            {...form.register("visitorPhone")}
-          />
-
-          <div className="espacio-field">
-            <label className="espacio-field__label" htmlFor="visit-notes-input">
-              Notes (optional)
-            </label>
-            <textarea
-              id="visit-notes-input"
-              aria-label="Notes"
-              rows={3}
-              className="espacio-field__control"
-              {...form.register("notes")}
-            />
-            {form.formState.errors.notes && (
-              <small role="alert" className="espacio-field__error">
-                {form.formState.errors.notes.message}
-              </small>
-            )}
-          </div>
-
-          <div>
-            <Button type="submit" variant="primary" disabled={vm.status === "submitting"}>
-              {vm.status === "submitting" ? "Scheduling..." : "Schedule visit"}
-            </Button>
-          </div>
-        </form>
-
-        {vm.status === "queued" && (
-          <div data-testid="visit-scheduling-queued" style={{ marginTop: "0.75rem" }}>
-            <Toast tone="warning" message="Queued offline — will sync automatically when reconnected" />
-          </div>
-        )}
-
-        {vm.status === "error" && vm.error && vm.isConflictError && (
-          <div
-            data-testid="visit-scheduling-conflict"
-            role="alert"
-            style={{
-              marginTop: "0.75rem",
-              padding: "0.85rem",
-              border: `1px solid ${vm.tokens.warning}`,
-              backgroundColor: vm.tokens.warningSurface,
-              borderRadius: "0.5rem",
-              color: vm.tokens.danger,
-            }}
-          >
-            <Toast tone="warning" message="Time slot conflict (HTTP 409 — 10-minute Redis lock)" />
-            <p style={{ margin: "0.5rem 0 0.3rem 0" }}>{vm.error}</p>
-            <small style={{ color: vm.tokens.text }}>
-              Your form entries were preserved. Select another time slot and submit again.
-            </small>
-          </div>
-        )}
-
-        {vm.status === "error" && vm.error && !vm.isConflictError && (
-          <p role="alert" className="espacio-field__error" style={{ marginTop: "0.75rem" }}>
-            {vm.error}
+    <section
+      aria-label="Visit Scheduling"
+      className="esp-view-enter"
+      style={{ marginBottom: "1.5rem" }}
+    >
+      <div className="esp-page-header">
+        <div>
+          <h2 className="esp-page-title" style={{ color: vm.tokens.primary }}>
+            Schedule Visit
+          </h2>
+          <p className="esp-page-subtitle">
+            Book a verified visit for an existing property. Fields marked with * are required.
           </p>
-        )}
+        </div>
+        <span data-testid="visit-network-indicator">
+          <Badge tone={vm.isQueuedOffline || !vm.isOnline ? "danger" : "success"}>
+            {vm.isQueuedOffline || !vm.isOnline
+              ? "Queued offline — will sync automatically when reconnected"
+              : "Online"}
+          </Badge>
+        </span>
+      </div>
 
-        {vm.status === "success" && vm.result && (
-          <div
-            data-testid="visit-scheduling-success"
-            style={{
-              marginTop: "0.75rem",
-              padding: "0.75rem",
-              border: `1px solid ${vm.tokens.accent}`,
-              borderRadius: "0.5rem",
-            }}
-          >
-            <Toast tone="success" message="Visit scheduled" />
-            <p style={{ margin: "0.5rem 0 0 0" }}>
-              Visit {vm.result.visitId} for property {vm.result.propertyId} on {vm.result.visitDate} ({vm.result.timeSlot}).
+      <div className="esp-split">
+        <Card>
+          <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="esp-form">
+            <Select
+              id="visit-property-select"
+              label="Property *"
+              aria-label="Property"
+              options={[
+                { value: "", label: "Select an existing property" },
+                ...properties.map((p) => ({ value: p.id, label: p.label })),
+              ]}
+              error={form.formState.errors.propertyId?.message}
+              {...form.register("propertyId")}
+            />
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "0.75rem" }}>
+              <Input
+                id="visit-date-input"
+                label="Visit date *"
+                aria-label="Visit date"
+                type="date"
+                error={form.formState.errors.visitDate?.message}
+                {...form.register("visitDate")}
+              />
+
+              <Select
+                id="visit-slot-select"
+                label="Time slot *"
+                aria-label="Time slot"
+                options={VISIT_TIME_SLOTS.map((slot) => ({ value: slot, label: slot }))}
+                error={form.formState.errors.timeSlot?.message}
+                {...form.register("timeSlot")}
+              />
+            </div>
+
+            <Input
+              id="visit-name-input"
+              label="Full name *"
+              aria-label="Full name"
+              type="text"
+              error={form.formState.errors.visitorName?.message}
+              {...form.register("visitorName")}
+            />
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
+              <Input
+                id="visit-email-input"
+                label="Email *"
+                aria-label="Email"
+                type="email"
+                error={form.formState.errors.visitorEmail?.message}
+                {...form.register("visitorEmail")}
+              />
+
+              <Input
+                id="visit-phone-input"
+                label="Phone *"
+                aria-label="Phone"
+                type="tel"
+                placeholder="+593 99 999 9999"
+                error={form.formState.errors.visitorPhone?.message}
+                {...form.register("visitorPhone")}
+              />
+            </div>
+
+            <div className="espacio-field">
+              <label className="espacio-field__label" htmlFor="visit-notes-input">
+                Notes (optional)
+              </label>
+              <textarea
+                id="visit-notes-input"
+                aria-label="Notes"
+                rows={3}
+                className="espacio-field__control"
+                {...form.register("notes")}
+              />
+              {form.formState.errors.notes && (
+                <small role="alert" className="espacio-field__error">
+                  {form.formState.errors.notes.message}
+                </small>
+              )}
+            </div>
+
+            <div>
+              <Button type="submit" variant="primary" disabled={vm.status === "submitting"}>
+                {vm.status === "submitting" ? "Scheduling..." : "Schedule visit"}
+              </Button>
+            </div>
+          </form>
+
+          {vm.status === "queued" && (
+            <div data-testid="visit-scheduling-queued" style={{ marginTop: "0.85rem" }}>
+              <Toast tone="warning" message="Queued offline — will sync automatically when reconnected" />
+            </div>
+          )}
+
+          {vm.status === "error" && vm.error && vm.isConflictError && (
+            <div
+              data-testid="visit-scheduling-conflict"
+              role="alert"
+              className="esp-alert esp-alert--warning"
+              style={{ marginTop: "0.85rem", flexDirection: "column", alignItems: "flex-start" }}
+            >
+              <Toast tone="warning" message="Time slot conflict (HTTP 409 — 10-minute Redis lock)" />
+              <p style={{ margin: "0.25rem 0 0" }}>{vm.error}</p>
+              <small style={{ color: vm.tokens.text }}>
+                Your form entries were preserved. Select another time slot and submit again.
+              </small>
+            </div>
+          )}
+
+          {vm.status === "error" && vm.error && !vm.isConflictError && (
+            <p role="alert" className="espacio-field__error" style={{ marginTop: "0.85rem" }}>
+              {vm.error}
             </p>
-            {submittedEmail && <p style={{ margin: "0.25rem 0 0 0" }}>Confirmation target: {submittedEmail}</p>}
-          </div>
-        )}
-      </Card>
+          )}
+
+          {vm.status === "success" && vm.result && (
+            <div
+              data-testid="visit-scheduling-success"
+              className="esp-alert esp-alert--success"
+              style={{ marginTop: "0.85rem", flexDirection: "column", alignItems: "flex-start" }}
+            >
+              <Toast tone="success" message="Visit scheduled" />
+              <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
+                Visit {vm.result.visitId} for property {vm.result.propertyId} on {vm.result.visitDate} ({vm.result.timeSlot}).
+              </p>
+              {submittedEmail && (
+                <p style={{ margin: "0.15rem 0 0", fontSize: "0.82rem" }}>
+                  Confirmation target: {submittedEmail}
+                </p>
+              )}
+            </div>
+          )}
+        </Card>
+
+        <div>
+          {vm.status === "success" && vm.result ? (
+            <EscrowPaymentPanel visitId={vm.result.visitId} />
+          ) : (
+            <aside className="esp-surface" style={{ display: "grid", gap: "1rem" }}>
+              <h3 style={{ margin: 0, fontSize: "1.05rem", color: "var(--esp-nav)" }}>
+                Cómo funciona la garantía de visita
+              </h3>
+              <ul className="esp-auth-points">
+                <li>
+                  <span className="esp-auth-icon">
+                    <WalletIcon />
+                  </span>
+                  <div>
+                    <strong>1. Reserva y tarifa única</strong>
+                    <br />
+                    Al recargar con Deuna se añade el 2% de procesamiento (ej. $10.00 + $0.20 = $10.20).
+                  </div>
+                </li>
+                <li>
+                  <span className="esp-auth-icon">
+                    <ShieldCheckIcon />
+                  </span>
+                  <div>
+                    <strong>2. Pago y confirmación</strong>
+                    <br />
+                    Genera tu QR dinámico, link de cobro o código único de 6 dígitos (3 min) en modo sandbox.
+                  </div>
+                </li>
+                <li>
+                  <span className="esp-auth-icon">
+                    <QrIcon />
+                  </span>
+                  <div>
+                    <strong>3. Check-In QR y saldo reutilizable</strong>
+                    <br />
+                    Al validar tu llegada, el 100% de tu garantía regresa a ESPACIO Wallet con <strong>$0.00</strong> de tarifa.
+                  </div>
+                </li>
+              </ul>
+            </aside>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

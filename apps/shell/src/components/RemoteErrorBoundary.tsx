@@ -1,5 +1,4 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { ESPACIO_THEME_TOKENS } from "@espacio/ui";
 
 interface RemoteErrorBoundaryProps {
   remoteName: string;
@@ -48,47 +47,37 @@ export class RemoteErrorBoundary extends Component<
           <div
             role="alert"
             data-testid="remote-error-alert"
+            className="esp-alert esp-alert--warning"
             style={{
-              padding: "1.25rem",
-              borderRadius: "0.75rem",
-              border: `1px solid ${ESPACIO_THEME_TOKENS.warning}`,
-              backgroundColor: ESPACIO_THEME_TOKENS.warningSurface,
-              color: ESPACIO_THEME_TOKENS.text,
+              padding: "0.7rem 1rem",
+              borderRadius: "var(--esp-radius-md)",
+              flexWrap: "wrap",
             }}
           >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "0.75rem",
-              }}
-            >
-              <div>
-                <h3 style={{ margin: "0 0 0.25rem 0" }}>
-                  Remote unavailable: {this.props.remoteName}
-                </h3>
-                <p style={{ margin: 0 }}>{this.state.message}</p>
-              </div>
-              <button
-                type="button"
-                data-testid="remote-retry-button"
-                onClick={this.handleRetry}
-                style={{
-                  backgroundColor: ESPACIO_THEME_TOKENS.primary,
-                  color: ESPACIO_THEME_TOKENS.surface,
-                  border: "none",
-                  borderRadius: "0.45rem",
-                  padding: "0.45rem 0.85rem",
-                  cursor: "pointer",
-                  fontWeight: 600,
-                  fontSize: "0.85rem",
-                }}
-              >
-                Retry remote
-              </button>
+            <div style={{ flex: "1 1 280px", fontSize: "0.84rem" }}>
+              <strong style={{ color: "var(--esp-warning-ink)" }}>
+                Remote unavailable: {this.props.remoteName}
+              </strong>
+              <span style={{ marginLeft: "0.5rem", color: "var(--esp-muted)" }}>
+                (Mostrando catálogo integrado en local)
+              </span>
+              <details style={{ marginTop: "0.25rem" }}>
+                <summary style={{ cursor: "pointer", fontSize: "0.76rem", color: "var(--esp-subtle)" }}>
+                  Ver detalle técnico
+                </summary>
+                <p style={{ margin: "0.25rem 0 0", fontSize: "0.76rem", wordBreak: "break-word" }}>
+                  {this.state.message}
+                </p>
+              </details>
             </div>
+            <button
+              type="button"
+              data-testid="remote-retry-button"
+              onClick={this.handleRetry}
+              className="esp-btn esp-btn--secondary esp-btn--sm"
+            >
+              Retry remote
+            </button>
           </div>
           {this.props.fallback && (
             <div data-testid="remote-fallback-content">{this.props.fallback}</div>

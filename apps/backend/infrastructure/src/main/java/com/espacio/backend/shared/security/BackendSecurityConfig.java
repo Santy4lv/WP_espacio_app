@@ -1,10 +1,15 @@
 package com.espacio.backend.shared.security;
 
+import com.espacio.backend.identity.infrastructure.adapter.out.HmacJwtTokenIssuerAdapter;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,7 +24,10 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -53,7 +61,8 @@ public class BackendSecurityConfig {
                     auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
                     auth.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll();
-                    auth.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/stripe", "/api/v1/webhooks/deuna").permitAll();
 
                     if (securityProperties.swaggerPublic()) {
                         auth.requestMatchers(SWAGGER_PATHS).permitAll();
@@ -77,7 +86,8 @@ public class BackendSecurityConfig {
                     auth.requestMatchers(HttpMethod.DELETE, "/api/v1/properties/**")
                             .hasAnyRole("LANDLORD", "ADMIN", "OWNER");
 
-                    // Lectura autenticada de propiedades y slots
+                    // Lectura pública de catálogo de propiedades (mutaciones siguen protegidas)
+                    auth.requestMatchers(HttpMethod.GET, "/api/v1/properties", "/api/v1/properties/*").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/properties/**").authenticated();
 
                     // Gestión de visitas/reservas (TENANT/LANDLORD/ADMIN)
@@ -90,6 +100,10 @@ public class BackendSecurityConfig {
                     auth.requestMatchers(HttpMethod.PATCH, "/api/v1/visits/**")
                             .hasAnyRole("TENANT", "LANDLORD", "ADMIN", "VISITOR", "OWNER");
                     auth.requestMatchers(HttpMethod.DELETE, "/api/v1/visits/**")
+                            .hasAnyRole("TENANT", "LANDLORD", "ADMIN", "VISITOR", "OWNER");
+
+                    // Facturación / Escrow / ESPACIO Wallet (autenticado)
+                    auth.requestMatchers("/api/v1/billing/**")
                             .hasAnyRole("TENANT", "LANDLORD", "ADMIN", "VISITOR", "OWNER");
 
                     // Compat legacy paths (normalized to 3-role model + aliases)
@@ -111,11 +125,58 @@ public class BackendSecurityConfig {
     }
 
     @Bean
+    public JwtDecoder jwtDecoder(
+            BackendSecurityProperties securityProperties,
+            @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri
+    ) {
+        JwtDecoder keycloakDecoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        if (securityProperties.localJwt() == null || !securityProperties.localJwt().enabled()) {
+            return keycloakDecoder;
+        }
+        String secret = HmacJwtTokenIssuerAdapter.resolveSigningSecret(securityProperties);
+        SecretKeySpec secretKey = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        JwtDecoder localHmacDecoder = NimbusJwtDecoder.withSecretKey(secretKey)
+                .macAlgorithm(MacAlgorithm.HS256)
+                .build();
+        return token -> isHs256Jwt(token)
+                ? localHmacDecoder.decode(token)
+                : keycloakDecoder.decode(token);
+    }
+
+    private static boolean isHs256Jwt(String token) {
+        if (token == null) {
+            return false;
+        }
+        int dot = token.indexOf('.');
+        if (dot <= 0) {
+            return false;
+        }
+        try {
+            String headerJson = new String(
+                    Base64.getUrlDecoder().decode(token.substring(0, dot)),
+                    StandardCharsets.UTF_8
+            );
+            return headerJson.contains("\"HS256\"");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    @Bean
     public CorsConfigurationSource corsConfigurationSource(BackendSecurityProperties securityProperties) {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(securityProperties.cors().allowedOrigins());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-User-Id", "X-Tenant-ID"));
+        configuration.setAllowedHeaders(List.of(
+                "Authorization",
+                "Content-Type",
+                "Accept",
+                "X-User-Id",
+                "X-Tenant-ID",
+                "X-Correlation-ID",
+                "Idempotency-Key"
+        ));
+        configuration.setExposedHeaders(List.of("X-Correlation-ID"));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

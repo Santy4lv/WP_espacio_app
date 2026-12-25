@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ESPACIO_THEME_TOKENS } from "@espacio/ui";
 import {
   useNetworkSyncState,
   useShellFilters,
@@ -8,10 +7,7 @@ import {
 } from "../stores/useShellStore";
 
 /**
- * Demonstrates the 3-tier state architecture in the shell header:
- * - Tier 1 (useState): local details panel toggle
- * - Tier 2 (Zustand): global network sync status & environment filter
- * - Tier 3 (TanStack Query): offlineFirst mutation queued when offline and resumed on reconnect
+ * Compact 3-tier state status bar (useState + Zustand + TanStack Query offlineFirst).
  */
 export function NetworkSyncBanner() {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
@@ -31,12 +27,12 @@ export function NetworkSyncBanner() {
   return (
     <section
       data-testid="network-sync-banner"
+      className="esp-session-bar"
       style={{
-        padding: "0.75rem 1rem",
-        borderRadius: "0.75rem",
-        border: `1px solid ${ESPACIO_THEME_TOKENS.border}`,
-        backgroundColor: ESPACIO_THEME_TOKENS.surface,
-        marginBottom: "1rem",
+        flexDirection: "column",
+        alignItems: "stretch",
+        padding: "0.55rem 0.9rem",
+        marginBottom: "0.65rem",
       }}
     >
       <div
@@ -45,42 +41,32 @@ export function NetworkSyncBanner() {
           alignItems: "center",
           justifyContent: "space-between",
           flexWrap: "wrap",
-          gap: "0.75rem",
+          gap: "0.65rem",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
           <span
             data-testid="network-status-badge"
-            style={{
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              color: ESPACIO_THEME_TOKENS.surface,
-              backgroundColor: isOnline
-                ? ESPACIO_THEME_TOKENS.accent
-                : ESPACIO_THEME_TOKENS.danger,
-              padding: "0.2rem 0.6rem",
-              borderRadius: "9999px",
-            }}
+            className={`esp-status-chip ${
+              isOnline ? "esp-status-chip--success" : "esp-status-chip--danger"
+            }`}
           >
             {isOnline ? "Online" : "Offline (Local Cache Active)"}
           </span>
-          <span style={{ fontSize: "0.85rem", color: ESPACIO_THEME_TOKENS.muted }}>
+          <span style={{ fontSize: "0.82rem", color: "var(--esp-muted)" }} className="esp-tabular">
             Pending Sync: <strong>{pendingMutationsCount}</strong>
           </span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
           <select
             aria-label="Environment filter"
             value={environmentFilter}
             onChange={(e) =>
               setEnvironmentFilter(e.target.value as "all" | "local" | "qa" | "prod")
             }
-            style={{
-              padding: "0.3rem 0.5rem",
-              borderRadius: "0.4rem",
-              border: `1px solid ${ESPACIO_THEME_TOKENS.border}`,
-            }}
+            className="esp-input"
+            style={{ width: "auto", padding: "0.3rem 0.6rem", fontSize: "0.8rem" }}
           >
             <option value="all">All Envs</option>
             <option value="local">LOCAL</option>
@@ -90,32 +76,16 @@ export function NetworkSyncBanner() {
 
           <button
             type="button"
+            className="esp-btn esp-btn--secondary esp-btn--sm"
             onClick={() => syncProbeMutation.mutate(new Date().toISOString())}
-            style={{
-              backgroundColor: ESPACIO_THEME_TOKENS.primary,
-              color: ESPACIO_THEME_TOKENS.surface,
-              border: "none",
-              borderRadius: "0.4rem",
-              padding: "0.35rem 0.7rem",
-              cursor: "pointer",
-              fontSize: "0.8rem",
-            }}
           >
             Queue Sync Check
           </button>
 
           <button
             type="button"
+            className="esp-btn esp-btn--ghost esp-btn--sm"
             onClick={() => setIsDetailsOpen((prev) => !prev)}
-            style={{
-              backgroundColor: "transparent",
-              color: ESPACIO_THEME_TOKENS.primary,
-              border: `1px solid ${ESPACIO_THEME_TOKENS.border}`,
-              borderRadius: "0.4rem",
-              padding: "0.35rem 0.7rem",
-              cursor: "pointer",
-              fontSize: "0.8rem",
-            }}
           >
             {isDetailsOpen ? "Hide State Info" : "State Info"}
           </button>
@@ -125,15 +95,15 @@ export function NetworkSyncBanner() {
       {isDetailsOpen && (
         <div
           style={{
-            marginTop: "0.75rem",
-            paddingTop: "0.6rem",
-            borderTop: `1px solid ${ESPACIO_THEME_TOKENS.border}`,
-            fontSize: "0.8rem",
-            color: ESPACIO_THEME_TOKENS.muted,
+            marginTop: "0.35rem",
+            paddingTop: "0.5rem",
+            borderTop: "1px solid var(--esp-border)",
+            fontSize: "0.78rem",
+            color: "var(--esp-muted)",
           }}
         >
-          Tier 1: <code>useState</code> &bull; Tier 2: <code>Zustand</code> &bull; Tier 3:{" "}
-          <code>TanStack Query (offlineFirst + localStorage)</code> &bull; Last Sync:{" "}
+          Tier 1: <code>useState</code> · Tier 2: <code>Zustand</code> · Tier 3:{" "}
+          <code>TanStack Query (offlineFirst + localStorage)</code> · Last Sync:{" "}
           {lastSyncedAt ?? "Not synced yet"}
         </div>
       )}

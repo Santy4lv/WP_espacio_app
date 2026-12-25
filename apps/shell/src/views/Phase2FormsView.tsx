@@ -65,88 +65,81 @@ export function Phase2FormsView({ showLegacyVisitBooking = true }: Phase2FormsVi
   return (
     <section
       aria-label="Phase 2 Validation Forms"
+      className="esp-view-enter"
       style={{
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(18rem, 1fr))",
-        gap: "1rem",
+        gridTemplateColumns: "repeat(auto-fit, minmax(20rem, 1fr))",
+        gap: "1.25rem",
         marginBottom: "1.5rem",
       }}
     >
       <form
         onSubmit={spaceFitForm.handleSubmit(onSpaceFitSubmit)}
         noValidate
-        style={{
-          padding: "1.25rem",
-          borderRadius: "0.75rem",
-          border: `1px solid ${ESPACIO_THEME_TOKENS.border}`,
-          backgroundColor: ESPACIO_THEME_TOKENS.surface,
-        }}
+        className="esp-surface esp-form"
       >
-        <h2 style={{ marginTop: 0, fontSize: "1.05rem", color: ESPACIO_THEME_TOKENS.primary }}>
-          Space-Fit Evaluator (INV-02)
-        </h2>
+        <div>
+          <h2 style={{ margin: 0, fontSize: "1.2rem", color: "var(--esp-nav)", fontWeight: 700 }}>
+            Space-Fit Evaluator (INV-02)
+          </h2>
+          <p style={{ margin: "0.25rem 0 0", fontSize: "0.86rem", color: "var(--esp-muted)" }}>
+            Verifica rápidamente el área útil y altura libre de un espacio antes de agendar tu visita.
+          </p>
+        </div>
 
-        <label style={{ display: "block", marginBottom: "0.75rem" }}>
-          <span>Width (m)</span>
+        <label className="esp-field">
+          <span className="esp-label">Width (m)</span>
           <input
             type="number"
             step="0.1"
+            className="esp-input esp-tabular"
             {...spaceFitForm.register("widthMeters")}
-            style={{ width: "100%", padding: "0.45rem", marginTop: "0.25rem" }}
           />
           {spaceFitForm.formState.errors.widthMeters && (
-            <small role="alert" style={{ color: ESPACIO_THEME_TOKENS.danger }}>
+            <small role="alert" style={{ color: "var(--esp-danger-ink)" }}>
               {spaceFitForm.formState.errors.widthMeters.message}
             </small>
           )}
         </label>
 
-        <label style={{ display: "block", marginBottom: "0.75rem" }}>
-          <span>Length (m)</span>
+        <label className="esp-field">
+          <span className="esp-label">Length (m)</span>
           <input
             type="number"
             step="0.1"
+            className="esp-input esp-tabular"
             {...spaceFitForm.register("lengthMeters")}
-            style={{ width: "100%", padding: "0.45rem", marginTop: "0.25rem" }}
           />
           {spaceFitForm.formState.errors.lengthMeters && (
-            <small role="alert" style={{ color: ESPACIO_THEME_TOKENS.danger }}>
+            <small role="alert" style={{ color: "var(--esp-danger-ink)" }}>
               {spaceFitForm.formState.errors.lengthMeters.message}
             </small>
           )}
         </label>
 
-        <label style={{ display: "block", marginBottom: "0.75rem" }}>
-          <span>Clear Height (m)</span>
+        <label className="esp-field">
+          <span className="esp-label">Clear Height (m)</span>
           <input
             type="number"
             step="0.1"
+            className="esp-input esp-tabular"
             {...spaceFitForm.register("heightMeters")}
-            style={{ width: "100%", padding: "0.45rem", marginTop: "0.25rem" }}
           />
           {spaceFitForm.formState.errors.heightMeters && (
-            <small role="alert" style={{ color: ESPACIO_THEME_TOKENS.danger }}>
+            <small role="alert" style={{ color: "var(--esp-danger-ink)" }}>
               {spaceFitForm.formState.errors.heightMeters.message}
             </small>
           )}
         </label>
 
-        <button
-          type="submit"
-          style={{
-            backgroundColor: ESPACIO_THEME_TOKENS.primary,
-            color: ESPACIO_THEME_TOKENS.surface,
-            border: "none",
-            borderRadius: "0.5rem",
-            padding: "0.55rem 1rem",
-            cursor: "pointer",
-          }}
-        >
-          Evaluate Fit
-        </button>
+        <div>
+          <button type="submit" className="esp-btn esp-btn--primary">
+            Evaluate Fit
+          </button>
+        </div>
 
         {spaceFitResult && (
-          <p data-testid="space-fit-success" style={{ color: ESPACIO_THEME_TOKENS.accent }}>
+          <p data-testid="space-fit-success" className="esp-alert esp-alert--success esp-tabular" style={{ margin: 0 }}>
             {spaceFitResult}
           </p>
         )}

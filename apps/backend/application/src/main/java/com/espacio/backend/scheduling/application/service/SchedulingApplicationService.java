@@ -2,6 +2,7 @@ package com.espacio.backend.scheduling.application.service;
 
 import com.espacio.backend.catalog.application.port.out.PropertyRepositoryPort;
 import com.espacio.backend.catalog.domain.DomainInvariantException;
+import com.espacio.backend.scheduling.application.port.in.CheckInVisitUseCase;
 import com.espacio.backend.scheduling.application.port.in.CreateTimeSlotUseCase;
 import com.espacio.backend.scheduling.application.port.in.ListTimeSlotsUseCase;
 import com.espacio.backend.scheduling.application.port.in.ManageVisitRequestUseCase;
@@ -15,12 +16,18 @@ import com.espacio.backend.scheduling.domain.VisitRequest;
 import com.espacio.backend.scheduling.domain.VisitStatus;
 import com.espacio.backend.shared.application.port.out.DomainAuditLogPort;
 import com.espacio.backend.shared.domain.AuditMetadata;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,7 +38,10 @@ public final class SchedulingApplicationService implements
         ManageVisitRequestUseCase,
         CreateTimeSlotUseCase,
         ListTimeSlotsUseCase,
-        ScheduleVisitUseCase {
+        ScheduleVisitUseCase,
+        CheckInVisitUseCase {
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private static final DateTimeFormatter SLOT_TIME_FMT = DateTimeFormatter.ofPattern("HHmm");
     private static final Set<VisitStatus> TERMINAL_VISIT_STATUSES = EnumSet.of(
@@ -329,6 +339,47 @@ public final class SchedulingApplicationService implements
             );
         }
         return visit;
+    }
+
+    @Override
+    public VisitRequest confirmVisitAndIssueQr(UUID visitId, String actorId) {
+        VisitRequest visit = loadOrThrow(visitId);
+        if (visit.status() == VisitStatus.CHECKED_IN) {
+            return visit;
+        }
+        String rawToken = visit.checkInToken();
+        if (rawToken == null || rawToken.isBlank()) {
+            byte[] entropy = new byte[18];
+            SECURE_RANDOM.nextBytes(entropy);
+            rawToken = "ESPQR-" + Base64.getUrlEncoder().withoutPadding().encodeToString(entropy);
+        }
+        String hash = sha256Hex(rawToken);
+        visit.confirmWithQrPass(rawToken, hash, actorId);
+        VisitRequest saved = visitRequestRepositoryPort.save(visit);
+        recordAudit(saved.visitId().toString(), "VISIT_QR_ISSUED", actorId, Map.of("status", saved.status().name()));
+        return saved;
+    }
+
+    @Override
+    public VisitRequest checkInWithQr(UUID visitId, String rawToken, String actorId) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw new DomainInvariantException("QR_TOKEN_INVALID", "QR check-in token is required");
+        }
+        VisitRequest visit = loadOrThrow(visitId);
+        visit.verifyQrAndCheckIn(sha256Hex(rawToken.trim()), actorId);
+        VisitRequest saved = visitRequestRepositoryPort.save(visit);
+        recordAudit(saved.visitId().toString(), "VISIT_CHECKED_IN_QR", actorId, Map.of("status", saved.status().name()));
+        return saved;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashed = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hashed);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable", ex);
+        }
     }
 
     private void recordAudit(String aggregateId, String eventType, String actorId, Map<String, Object> metadata) {

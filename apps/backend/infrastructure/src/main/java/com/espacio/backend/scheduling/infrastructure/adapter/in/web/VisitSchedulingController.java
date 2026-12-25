@@ -1,6 +1,8 @@
 package com.espacio.backend.scheduling.infrastructure.adapter.in.web;
 
+import com.espacio.backend.billing.application.port.in.SettleEscrowUseCase;
 import com.espacio.backend.catalog.domain.DomainInvariantException;
+import com.espacio.backend.scheduling.application.port.in.CheckInVisitUseCase;
 import com.espacio.backend.scheduling.application.port.in.CreateTimeSlotUseCase;
 import com.espacio.backend.scheduling.application.port.in.ListTimeSlotsUseCase;
 import com.espacio.backend.scheduling.application.port.in.ManageVisitRequestUseCase;
@@ -35,7 +37,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Live E2E CRUD + logical soft-delete and Redis-locked TimeSlot endpoints for Visit Scheduling (GPWP-112 / GPWP-116).
+ * Live E2E CRUD + logical soft-delete, Redis-locked TimeSlot, and bilateral QR Check-In endpoints (GPWP-112 / GPWP-116).
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -47,17 +49,23 @@ public class VisitSchedulingController {
     private final CreateTimeSlotUseCase createTimeSlotUseCase;
     private final ListTimeSlotsUseCase listTimeSlotsUseCase;
     private final ScheduleVisitUseCase scheduleVisitUseCase;
+    private final CheckInVisitUseCase checkInVisitUseCase;
+    private final SettleEscrowUseCase settleEscrowUseCase;
 
     public VisitSchedulingController(
             ManageVisitRequestUseCase manageVisitRequestUseCase,
             CreateTimeSlotUseCase createTimeSlotUseCase,
             ListTimeSlotsUseCase listTimeSlotsUseCase,
-            ScheduleVisitUseCase scheduleVisitUseCase
+            ScheduleVisitUseCase scheduleVisitUseCase,
+            CheckInVisitUseCase checkInVisitUseCase,
+            SettleEscrowUseCase settleEscrowUseCase
     ) {
         this.manageVisitRequestUseCase = manageVisitRequestUseCase;
         this.createTimeSlotUseCase = createTimeSlotUseCase;
         this.listTimeSlotsUseCase = listTimeSlotsUseCase;
         this.scheduleVisitUseCase = scheduleVisitUseCase;
+        this.checkInVisitUseCase = checkInVisitUseCase;
+        this.settleEscrowUseCase = settleEscrowUseCase;
     }
 
     @GetMapping("/visits")
@@ -179,6 +187,71 @@ public class VisitSchedulingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(VisitRequestResponse.from(visit));
     }
 
+    @GetMapping("/visits/{visitId}/qr-pass")
+    public ResponseEntity<QrPassResponse> getQrPass(
+            @PathVariable UUID visitId,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId
+    ) {
+        String actorId = AuthenticatedUserResolver.resolveActorId(headerUserId, "visitor");
+        VisitRequest visit = manageVisitRequestUseCase.getVisit(visitId);
+        if (visit.status() == VisitStatus.CONFIRMED && (visit.checkInToken() == null || visit.checkInToken().isBlank())) {
+            visit = checkInVisitUseCase.confirmVisitAndIssueQr(visitId, actorId);
+        }
+        if (visit.checkInToken() == null || visit.checkInToken().isBlank()) {
+            throw new DomainInvariantException(
+                    "QR_NOT_AVAILABLE",
+                    "QR check-in pass is issued once the visit deposit is confirmed (current status: " + visit.status() + ")"
+            );
+        }
+        return ResponseEntity.ok(new QrPassResponse(
+                visit.visitId(),
+                visit.propertyId(),
+                visit.status().name(),
+                visit.checkInToken(),
+                visit.slotEndAt()
+        ));
+    }
+
+    @PostMapping("/visits/{visitId}/check-in")
+    public ResponseEntity<CheckInResponse> checkInWithQr(
+            @PathVariable UUID visitId,
+            @RequestHeader(value = "X-User-Id", required = false) String headerUserId,
+            @Valid @RequestBody CheckInRequest request
+    ) {
+        String actorId = AuthenticatedUserResolver.resolveActorId(headerUserId, "host-scanner");
+        VisitRequest checkedIn = checkInVisitUseCase.checkInWithQr(visitId, request.token(), actorId);
+        SettleEscrowUseCase.SettlementResult settlement = settleEscrowUseCase.returnVisitEscrowToWallet(
+                visitId,
+                checkedIn.tenantId(),
+                "Garantía devuelta a ESPACIO Wallet tras Check-In QR verificado ($0.00 tarifa)"
+        );
+        return ResponseEntity.ok(new CheckInResponse(
+                VisitResponse.from(checkedIn),
+                settlement.returnedToWalletCents(),
+                settlement.wallet().balanceCents(),
+                settlement.escrow() == null ? null : settlement.escrow().status().name(),
+                settlement.settlementNote()
+        ));
+    }
+
+    public record CheckInRequest(@NotBlank String token) {}
+
+    public record QrPassResponse(
+            UUID visitId,
+            UUID propertyId,
+            String status,
+            String visitCheckInToken,
+            Instant expiresAt
+    ) {}
+
+    public record CheckInResponse(
+            VisitResponse visit,
+            long walletReturnedCents,
+            long walletBalanceCents,
+            String escrowStatus,
+            String settlementNote
+    ) {}
+
 
     public record ScheduleVisitRequest(
             @NotNull UUID propertyId,
@@ -225,6 +298,7 @@ public class VisitSchedulingController {
             Instant slotEndAt,
             String notes,
             String status,
+            String visitCheckInToken,
             VisitAuditResponse audit
     ) {
         static VisitResponse from(VisitRequest visit) {
@@ -237,6 +311,7 @@ public class VisitSchedulingController {
                     visit.slotEndAt(),
                     visit.notes(),
                     visit.status().name(),
+                    visit.checkInToken(),
                     VisitAuditResponse.from(visit.audit())
             );
         }
@@ -296,7 +371,7 @@ public class VisitSchedulingController {
                     visit.lockTtlMinutes(),
                     visit.lockKey(),
                     visit.lockExpiresAt(),
-                    null
+                    visit.checkInToken()
             );
         }
     }

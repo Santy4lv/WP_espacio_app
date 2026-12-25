@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { ESPACIO_THEME_TOKENS } from "@espacio/ui";
 import {
   buildKeycloakLogoutUrl,
   clearPersistedAuthSession,
@@ -7,15 +6,27 @@ import {
   loadPersistedAuthSession,
   startKeycloakLogin,
 } from "../auth/keycloakOidc";
+import { HttpBillingRepository } from "../adapters/HttpBillingRepository";
+import { UserIcon, WalletIcon } from "./Icons";
 import { resolveGatewayConfig } from "../config/gatewayConfig";
-import { useAuthSession, useShellStore } from "../stores/useShellStore";
+import {
+  useAuthProvider,
+  useAuthSession,
+  useShellStore,
+  useWalletBalanceCents,
+  useWalletPulseKey,
+} from "../stores/useShellStore";
 
 export interface AuthSessionBarProps {
   /** Optional navigation callback used for Keycloak redirects (injectable for tests). */
   onNavigate?: (url: string) => void;
   /** Optional fetch implementation for OIDC token exchange (injectable for tests). */
   fetchFn?: typeof fetch;
+  /** Optional SPA navigation handler to open /auth without requiring Router context in isolated tests. */
+  onOpenAuth?: () => void;
 }
+
+const defaultBillingRepository = new HttpBillingRepository();
 
 function getRedirectUri(): string {
   if (typeof window === "undefined") {
@@ -32,18 +43,27 @@ function stripOAuthQueryParams(): void {
   window.history.replaceState({}, document.title, cleanUrl);
 }
 
+function formatUsd(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
 /**
  * Authenticated session bar backed by Zustand authSession state, sessionStorage persistence,
- * and Keycloak OIDC Authorization Code + PKCE.
+ * local username/password JWT sessions, and Keycloak OIDC Authorization Code + PKCE.
  */
-export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}) {
+export function AuthSessionBar({ onNavigate, fetchFn, onOpenAuth }: AuthSessionBarProps = {}) {
   const [isProcessingOidc, setIsProcessingOidc] = useState(false);
   const [idTokenHint, setIdTokenHint] = useState<string | null>(null);
 
   const authSession = useAuthSession();
+  const authProvider = useAuthProvider();
+  const walletBalanceCents = useWalletBalanceCents();
+  const walletPulseKey = useWalletPulseKey();
+
   const setAuthSession = useShellStore((s) => s.setAuthSession);
   const setAuthError = useShellStore((s) => s.setAuthError);
   const clearAuthSession = useShellStore((s) => s.clearAuthSession);
+  const setWalletBalanceCents = useShellStore((s) => s.setWalletBalanceCents);
   const config = useMemo(() => resolveGatewayConfig(), []);
 
   useEffect(() => {
@@ -51,7 +71,9 @@ export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}
 
     const persisted = loadPersistedAuthSession();
     if (persisted && !useShellStore.getState().authSession.isAuthenticated) {
-      setAuthSession(persisted.session);
+      const savedProvider =
+        sessionStorage.getItem("ESPACIO_AUTH_PROVIDER") === "local" ? "local" : "keycloak";
+      setAuthSession(persisted.session, savedProvider);
       setIdTokenHint(persisted.idToken ?? null);
     }
 
@@ -71,7 +93,8 @@ export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}
               return;
             }
             if (result.status === "authenticated") {
-              setAuthSession(result.session);
+              sessionStorage.setItem("ESPACIO_AUTH_PROVIDER", "keycloak");
+              setAuthSession(result.session, "keycloak");
               setIdTokenHint(result.idToken);
               stripOAuthQueryParams();
             } else if (result.status === "error") {
@@ -92,6 +115,26 @@ export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}
     };
   }, [config, fetchFn, setAuthError, setAuthSession]);
 
+  useEffect(() => {
+    if (!authSession.isAuthenticated || !authSession.accessToken || authProvider !== "local") {
+      return undefined;
+    }
+    let active = true;
+    void defaultBillingRepository
+      .getWallet()
+      .then((snap) => {
+        if (active) {
+          setWalletBalanceCents(snap.balanceCents);
+        }
+      })
+      .catch(() => {
+        // Wallet fetch is best-effort when running without live backend.
+      });
+    return () => {
+      active = false;
+    };
+  }, [authProvider, authSession.accessToken, authSession.isAuthenticated, setWalletBalanceCents]);
+
   const handleKeycloakSignIn = async () => {
     setIsProcessingOidc(true);
     setAuthError(null);
@@ -110,9 +153,21 @@ export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}
 
   const handleSignOut = () => {
     const currentIdToken = idTokenHint;
+    const isLocalSession =
+      authProvider === "local" ||
+      (typeof sessionStorage !== "undefined" &&
+        sessionStorage.getItem("ESPACIO_AUTH_PROVIDER") === "local");
+
     clearPersistedAuthSession();
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.removeItem("ESPACIO_AUTH_PROVIDER");
+    }
     clearAuthSession();
     setIdTokenHint(null);
+
+    if (isLocalSession && !currentIdToken) {
+      return;
+    }
 
     const logoutUrl = buildKeycloakLogoutUrl(
       config,
@@ -133,13 +188,8 @@ export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}
   return (
     <section
       data-testid="auth-session-bar"
-      style={{
-        padding: "0.75rem 1rem",
-        borderRadius: "0.75rem",
-        border: `1px solid ${ESPACIO_THEME_TOKENS.border}`,
-        backgroundColor: ESPACIO_THEME_TOKENS.surface,
-        marginBottom: "1rem",
-      }}
+      className="esp-session-bar"
+      style={{ flexDirection: "column", alignItems: "stretch" }}
     >
       <div
         style={{
@@ -150,51 +200,63 @@ export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}
           gap: "0.75rem",
         }}
       >
-        <div style={{ fontSize: "0.85rem", color: ESPACIO_THEME_TOKENS.text }}>
-          <strong>Gateway:</strong>{" "}
-          <code>{config.gatewayBaseUrl || "same-origin (/api/v1)"}</code> &bull;{" "}
-          <strong>Keycloak:</strong>{" "}
-          <code>{config.keycloakRealm}</code> &bull;{" "}
-          <strong>Session:</strong>{" "}
-          {authSession.isAuthenticated
-            ? `${authSession.displayName ?? "User"} (${authSession.role ?? "OIDC"})`
-            : "Guest (Public Catalog)"}
+        <div className="esp-session-bar__meta">
+          <span className="esp-session-bar__user">
+            <UserIcon width={16} height={16} />
+            <span>
+              {authSession.isAuthenticated
+                ? `${authSession.displayName ?? "User"} (${authSession.role ?? "OIDC"})`
+                : "Invitado (Catálogo público)"}
+            </span>
+          </span>
+          {authSession.isAuthenticated && authSession.role && (
+            <span className="esp-role-chip">{authProvider === "local" ? "Cuenta local" : config.keycloakRealm}</span>
+          )}
+          {!authSession.isAuthenticated && (
+            <span>Sesión local o SSO Keycloak</span>
+          )}
+          {authSession.isAuthenticated && walletBalanceCents !== null && (
+            <span
+              key={walletPulseKey}
+              data-testid="wallet-balance-pill"
+              className={`esp-wallet-pill esp-tabular ${walletPulseKey > 0 ? "esp-wallet-pill--pulse" : ""}`}
+            >
+              <WalletIcon width={14} height={14} />
+              <span>Saldo: {formatUsd(walletBalanceCents)}</span>
+            </span>
+          )}
         </div>
 
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        <div className="esp-session-bar__actions">
           {authSession.isAuthenticated ? (
             <button
               type="button"
+              className="esp-btn esp-btn--danger-ghost esp-btn--sm"
               onClick={handleSignOut}
-              style={{
-                backgroundColor: "transparent",
-                color: ESPACIO_THEME_TOKENS.danger,
-                border: `1px solid ${ESPACIO_THEME_TOKENS.danger}`,
-                borderRadius: "0.4rem",
-                padding: "0.3rem 0.7rem",
-                cursor: "pointer",
-                fontSize: "0.8rem",
-              }}
             >
               Sign Out
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={isProcessingOidc}
-              onClick={() => void handleKeycloakSignIn()}
-              style={{
-                backgroundColor: ESPACIO_THEME_TOKENS.primary,
-                color: ESPACIO_THEME_TOKENS.surface,
-                border: "none",
-                borderRadius: "0.4rem",
-                padding: "0.35rem 0.75rem",
-                cursor: isProcessingOidc ? "wait" : "pointer",
-                fontSize: "0.8rem",
-              }}
-            >
-              {isProcessingOidc ? "Connecting..." : "Sign In with Keycloak"}
-            </button>
+            <>
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  data-testid="open-auth-btn"
+                  className="esp-btn esp-btn--primary esp-btn--sm"
+                  onClick={onOpenAuth}
+                >
+                  Crear cuenta / Entrar
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isProcessingOidc}
+                className="esp-btn esp-btn--secondary esp-btn--sm"
+                onClick={() => void handleKeycloakSignIn()}
+              >
+                {isProcessingOidc ? "Connecting..." : "Sign In with Keycloak"}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -203,33 +265,14 @@ export function AuthSessionBar({ onNavigate, fetchFn }: AuthSessionBarProps = {}
         <div
           role="alert"
           data-testid="auth-session-error"
-          style={{
-            marginTop: "0.65rem",
-            padding: "0.5rem 0.75rem",
-            borderRadius: "0.45rem",
-            border: `1px solid ${ESPACIO_THEME_TOKENS.danger}`,
-            backgroundColor: ESPACIO_THEME_TOKENS.dangerSurface,
-            color: ESPACIO_THEME_TOKENS.danger,
-            fontSize: "0.82rem",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.5rem",
-          }}
+          className="esp-alert esp-alert--danger"
+          style={{ marginTop: "0.25rem" }}
         >
           <span>{authSession.lastAuthError}</span>
           <button
             type="button"
+            className="esp-btn esp-btn--danger-ghost esp-btn--sm"
             onClick={() => setAuthError(null)}
-            style={{
-              backgroundColor: "transparent",
-              color: ESPACIO_THEME_TOKENS.danger,
-              border: `1px solid ${ESPACIO_THEME_TOKENS.danger}`,
-              borderRadius: "0.35rem",
-              padding: "0.15rem 0.45rem",
-              cursor: "pointer",
-              fontSize: "0.75rem",
-            }}
           >
             Dismiss
           </button>

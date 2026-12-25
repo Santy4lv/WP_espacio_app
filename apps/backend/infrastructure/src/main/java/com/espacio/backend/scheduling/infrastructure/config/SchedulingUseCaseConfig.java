@@ -5,10 +5,12 @@ import com.espacio.backend.scheduling.application.port.out.TimeSlotRepositoryPor
 import com.espacio.backend.scheduling.application.port.out.VisitLockPort;
 import com.espacio.backend.scheduling.application.port.out.VisitRequestRepositoryPort;
 import com.espacio.backend.scheduling.application.service.SchedulingApplicationService;
+import com.espacio.backend.scheduling.infrastructure.adapter.out.InMemoryVisitLockAdapter;
 import com.espacio.backend.scheduling.infrastructure.adapter.out.RedisVisitLockAdapter;
 import com.espacio.backend.scheduling.lock.RedisTimeSlotLockAdapter;
 import com.espacio.backend.scheduling.lock.TimeSlotLockPort;
 import com.espacio.backend.shared.application.port.out.DomainAuditLogPort;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -17,13 +19,21 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 public class SchedulingUseCaseConfig {
 
     @Bean
+    @ConditionalOnProperty(name = "espacio.scheduling.redis-lock-enabled", havingValue = "true", matchIfMissing = true)
     public TimeSlotLockPort timeSlotLockPort(StringRedisTemplate stringRedisTemplate) {
         return new RedisTimeSlotLockAdapter(stringRedisTemplate);
     }
 
     @Bean
-    public VisitLockPort visitLockPort(TimeSlotLockPort timeSlotLockPort) {
+    @ConditionalOnProperty(name = "espacio.scheduling.redis-lock-enabled", havingValue = "true", matchIfMissing = true)
+    public VisitLockPort redisVisitLockPort(TimeSlotLockPort timeSlotLockPort) {
         return new RedisVisitLockAdapter(timeSlotLockPort);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "espacio.scheduling.redis-lock-enabled", havingValue = "false")
+    public VisitLockPort inMemoryVisitLockPort() {
+        return new InMemoryVisitLockAdapter();
     }
 
     @Bean

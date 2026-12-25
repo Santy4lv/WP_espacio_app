@@ -23,6 +23,8 @@ public final class VisitRequest {
     private final int lockTtlMinutes;
     private final String lockKey;
     private final Instant lockExpiresAt;
+    private String checkInTokenHash;
+    private String checkInToken;
     private AuditMetadata audit;
 
     public VisitRequest(
@@ -180,6 +182,58 @@ public final class VisitRequest {
         this.audit = this.audit.touch(actorId);
     }
 
+    public void confirmWithQrPass(String rawToken, String sha256TokenHash, String actorId) {
+        if (isDeleted()) {
+            throw new DomainInvariantException("VISIT_DELETED", "VisitRequest has been logically deleted: " + visitId);
+        }
+        if (this.status == VisitStatus.CHECKED_IN) {
+            return;
+        }
+        if (this.status != VisitStatus.PENDING_PAYMENT
+                && this.status != VisitStatus.REQUESTED
+                && this.status != VisitStatus.CONFIRMED) {
+            throw new DomainInvariantException(
+                    "VISIT_STATUS_TRANSITION_INVALID",
+                    "Cannot confirm visit from status: " + this.status
+            );
+        }
+        if (sha256TokenHash == null || sha256TokenHash.isBlank()) {
+            throw new DomainInvariantException("QR_TOKEN_INVALID", "QR check-in token hash must not be blank");
+        }
+        this.status = VisitStatus.CONFIRMED;
+        this.checkInToken = rawToken;
+        this.checkInTokenHash = sha256TokenHash;
+        this.audit = this.audit.touch(actorId);
+    }
+
+    public void verifyQrAndCheckIn(String candidateHash, String actorId) {
+        if (isDeleted()) {
+            throw new DomainInvariantException("VISIT_DELETED", "VisitRequest has been logically deleted: " + visitId);
+        }
+        if (this.status == VisitStatus.CHECKED_IN) {
+            return;
+        }
+        if (this.status != VisitStatus.CONFIRMED) {
+            throw new DomainInvariantException(
+                    "VISIT_NOT_CONFIRMED",
+                    "Visit must be CONFIRMED with a deposit before QR check-in (current: " + this.status + ")"
+            );
+        }
+        if (this.checkInTokenHash == null || candidateHash == null
+                || !this.checkInTokenHash.equalsIgnoreCase(candidateHash.trim())) {
+            throw new DomainInvariantException(
+                    "QR_TOKEN_MISMATCH",
+                    "The provided QR check-in token is invalid for this visit"
+            );
+        }
+        this.status = VisitStatus.CHECKED_IN;
+        this.audit = this.audit.touch(actorId);
+    }
+
+    public void restoreCheckInTokenHash(String sha256TokenHash) {
+        this.checkInTokenHash = sha256TokenHash;
+    }
+
     public void softDelete(String actorId) {
         if (isDeleted()) {
             return;
@@ -242,6 +296,14 @@ public final class VisitRequest {
 
     public Instant lockExpiresAt() {
         return lockExpiresAt;
+    }
+
+    public String checkInTokenHash() {
+        return checkInTokenHash;
+    }
+
+    public String checkInToken() {
+        return checkInToken;
     }
 
     public AuditMetadata audit() {

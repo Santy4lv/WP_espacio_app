@@ -6,24 +6,14 @@ interface WorkspaceOverviewViewProps {
 }
 
 /**
- * Pure MVVM View rendering workspace summary state using @espacio/ui tokens only.
+ * Pure MVVM View rendering workspace summary state using unified ESPACIO tokens.
  */
 export function WorkspaceOverviewView({ repository }: WorkspaceOverviewViewProps) {
-  const { status, data, error, tokens, reload } = useWorkspaceViewModel(repository);
+  const { status, data, error, reload } = useWorkspaceViewModel(repository);
 
   if (status === "loading") {
     return (
-      <section
-        aria-busy="true"
-        style={{
-          padding: "1rem 1.25rem",
-          borderRadius: "0.75rem",
-          border: `1px solid ${tokens.border}`,
-          backgroundColor: tokens.surface,
-          color: tokens.muted,
-          marginBottom: "1.25rem",
-        }}
-      >
+      <section aria-busy="true" className="esp-surface esp-view-enter" style={{ color: "var(--esp-muted)" }}>
         Loading workspace telemetry...
       </section>
     );
@@ -31,34 +21,13 @@ export function WorkspaceOverviewView({ repository }: WorkspaceOverviewViewProps
 
   if (status === "error" || !data) {
     return (
-      <section
-        role="alert"
-        style={{
-          padding: "1rem 1.25rem",
-          borderRadius: "0.75rem",
-          border: `1px solid ${tokens.danger}`,
-          backgroundColor: tokens.dangerSurface,
-          color: tokens.danger,
-          marginBottom: "1.25rem",
-        }}
-      >
-        <strong>Workspace status unavailable:</strong> {error ?? "Unknown error"}
-        <div style={{ marginTop: "0.75rem" }}>
-          <button
-            type="button"
-            onClick={() => void reload()}
-            style={{
-              backgroundColor: tokens.primary,
-              color: tokens.surface,
-              border: "none",
-              borderRadius: "0.5rem",
-              padding: "0.45rem 0.9rem",
-              cursor: "pointer",
-            }}
-          >
-            Retry
-          </button>
-        </div>
+      <section role="alert" className="esp-alert esp-alert--danger esp-view-enter">
+        <span>
+          <strong>Workspace status unavailable:</strong> {error ?? "Unknown error"}
+        </span>
+        <button type="button" className="esp-btn esp-btn--danger-ghost esp-btn--sm" onClick={() => void reload()}>
+          Retry
+        </button>
       </section>
     );
   }
@@ -66,13 +35,8 @@ export function WorkspaceOverviewView({ repository }: WorkspaceOverviewViewProps
   return (
     <section
       data-testid="workspace-overview"
+      className="esp-surface esp-view-enter"
       style={{
-        padding: "1rem 1.25rem",
-        borderRadius: "0.75rem",
-        border: `1px solid ${tokens.border}`,
-        backgroundColor: tokens.surface,
-        color: tokens.text,
-        marginBottom: "1.25rem",
         display: "flex",
         justifyContent: "space-between",
         alignItems: "center",
@@ -81,23 +45,14 @@ export function WorkspaceOverviewView({ repository }: WorkspaceOverviewViewProps
       }}
     >
       <div>
-        <span style={{ fontSize: "0.75rem", fontWeight: 700, color: tokens.accent }}>
+        <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--esp-primary)" }}>
           ENVIRONMENT: {data.environment.toUpperCase()}
-        </span>
-        <div style={{ fontWeight: 600, color: tokens.primary }}>
-          Active Listings: {data.activeListings} &bull; Verified Spaces: {data.verifiedSpaces}
+        </div>
+        <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "var(--esp-nav)", marginTop: "0.2rem" }} className="esp-tabular">
+          Active Listings: {data.activeListings} · Verified Spaces: {data.verifiedSpaces}
         </div>
       </div>
-      <span
-        style={{
-          fontSize: "0.75rem",
-          fontWeight: 700,
-          color: tokens.surface,
-          backgroundColor: data.gatewayHealthy ? tokens.accent : tokens.billing,
-          padding: "0.25rem 0.65rem",
-          borderRadius: "9999px",
-        }}
-      >
+      <span className={`esp-status-chip ${data.gatewayHealthy ? "esp-status-chip--success" : "esp-status-chip--warning"}`}>
         {data.gatewayHealthy ? "Gateway Healthy" : "Gateway Degraded"}
       </span>
     </section>

@@ -45,6 +45,23 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5000,
       strictPort: true,
+      proxy: {
+        "/api": {
+          target: env.VITE_DEV_PROXY_TARGET || "http://localhost:8080",
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on("proxyReq", (proxyReq, req) => {
+              if (req.headers.origin) {
+                proxyReq.removeHeader("origin");
+              }
+            });
+          },
+        },
+        "/actuator": {
+          target: env.VITE_DEV_PROXY_TARGET || "http://localhost:8080",
+          changeOrigin: true,
+        },
+      },
     },
     preview: {
       port: 5000,

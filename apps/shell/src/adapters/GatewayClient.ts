@@ -47,7 +47,11 @@ export class GatewayClient {
     return this.baseUrl;
   }
 
-  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async request<T>(
+    path: string,
+    init: RequestInit = {},
+    options: { suppressGlobalAuthError?: boolean } = {}
+  ): Promise<T> {
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const url = `${this.baseUrl}${normalizedPath}`;
     const accessToken = useShellStore.getState().authSession.accessToken;
@@ -87,13 +91,17 @@ export class GatewayClient {
           problem?.detail ||
           problem?.title ||
           "Authentication required (401). Sign in with Keycloak or attach a valid Bearer JWT.";
-        useShellStore.getState().setAuthError(message);
+        if (!options.suppressGlobalAuthError) {
+          useShellStore.getState().setAuthError(message);
+        }
       } else if (response.status === 403) {
         message =
           problem?.detail ||
           problem?.title ||
-          "Access denied (403). Your current Keycloak role lacks permission for this action.";
-        useShellStore.getState().setAuthError(message);
+          "Access denied (403). Your current role lacks permission for this action.";
+        if (!options.suppressGlobalAuthError) {
+          useShellStore.getState().setAuthError(message);
+        }
       }
 
       throw new GatewayHttpError(message, response.status, problem?.errorCode);

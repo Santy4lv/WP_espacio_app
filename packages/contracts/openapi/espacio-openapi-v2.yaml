@@ -714,3 +714,102 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '410': { $ref: '#/components/responses/GoneDeleted' }
+
+  /api/v1/auth/register:
+    post:
+      operationId: registerUser
+      tags: [Identity]
+      summary: Register a local account with username and password (no email required)
+      responses:
+        '201': { description: Account created and HS256 JWT issued }
+        '409': { description: Username already registered }
+
+  /api/v1/auth/login:
+    post:
+      operationId: loginUser
+      tags: [Identity]
+      summary: Authenticate with username and password
+      responses:
+        '200': { description: Authenticated and HS256 JWT issued }
+        '401': { description: Invalid credentials }
+
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [Identity]
+      summary: Resolve authenticated identity claims
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Current user identity }
+
+  /api/v1/visits/{visitId}/qr-pass:
+    get:
+      operationId: getVisitQrPass
+      tags: [Scheduling]
+      summary: Retrieve bilateral QR check-in pass after deposit confirmation
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Active QR check-in token }
+
+  /api/v1/visits/{visitId}/check-in:
+    post:
+      operationId: checkInVisitWithQr
+      tags: [Scheduling]
+      summary: Validate QR token, mark visit CHECKED_IN, and return escrow deposit to ESPACIO Wallet ($0 fee)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Visit checked in and wallet credited }
+
+  /api/v1/billing/escrow/intent:
+    post:
+      operationId: createEscrowIntent
+      tags: [Billing]
+      summary: Create Deuna escrow deposit (2% fee on top-up) or lock reusable ESPACIO Wallet balance ($0 fee)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Escrow intent created }
+
+  /api/v1/billing/escrow/by-visit/{visitId}:
+    get:
+      operationId: getEscrowByVisit
+      tags: [Billing]
+      summary: Fetch escrow status for a visit
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Escrow record }
+
+  /api/v1/billing/escrow/{escrowId}/simulate-confirm:
+    post:
+      operationId: simulateDeunaConfirm
+      tags: [Billing]
+      summary: Confirm sandbox Deuna deposit (only enabled in simulated mode)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Escrow marked HELD and visit QR issued }
+
+  /api/v1/billing/escrow/{escrowId}/refund:
+    post:
+      operationId: refundEscrow
+      tags: [Billing]
+      summary: Return deposit to ESPACIO Wallet ($0 fee) or register bank refund request
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Settlement result }
+
+  /api/v1/billing/wallet:
+    get:
+      operationId: getEspacioWallet
+      tags: [Billing]
+      summary: Get reusable ESPACIO Wallet balance and transaction ledger
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Wallet snapshot }
+
+  /api/v1/webhooks/deuna:
+    post:
+      operationId: receiveDeunaWebhook
+      tags: [Billing]
+      summary: Receive Deuna Empresas (Banco Pichincha) payment confirmation webhook
+      responses:
+        '200': { description: Webhook processed }
+

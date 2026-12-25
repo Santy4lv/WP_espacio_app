@@ -33,8 +33,11 @@ public class GlobalExceptionHandler {
         if ("PROPERTY_DELETED".equals(errorCode) || "VISIT_DELETED".equals(errorCode)) {
             return HttpStatus.GONE;
         }
-        if ("INV_03_SLOT_LOCKED".equals(errorCode)) {
+        if ("INV_03_SLOT_LOCKED".equals(errorCode) || "USERNAME_ALREADY_EXISTS".equals(errorCode)) {
             return HttpStatus.CONFLICT;
+        }
+        if ("INVALID_CREDENTIALS".equals(errorCode) || "WEBHOOK_SIGNATURE_INVALID".equals(errorCode)) {
+            return HttpStatus.UNAUTHORIZED;
         }
         return HttpStatus.UNPROCESSABLE_ENTITY;
     }

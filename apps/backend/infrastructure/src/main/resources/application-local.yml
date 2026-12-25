@@ -1,11 +1,27 @@
-﻿espacio:
+espacio:
   security:
     swagger-public: true
+    local-jwt:
+      enabled: ${ESPACIO_LOCAL_JWT_ENABLED:true}
+      secret: ${ESPACIO_LOCAL_JWT_SECRET:}
     cors:
       allowed-origins:
         - http://localhost:3000
         - http://localhost:4321
+        - http://localhost:5000
+        - http://localhost:5001
+        - http://127.0.0.1:5000
+        - http://127.0.0.1:5001
         - http://localhost:5173
+  billing:
+    provider: ${ESPACIO_BILLING_PROVIDER:deuna}
+    fee-bps: ${ESPACIO_DEUNA_FEE_BPS:200}
+    deuna:
+      api-base-url: ${DEUNA_API_BASE_URL:}
+      api-key: ${DEUNA_API_KEY:}
+      api-secret: ${DEUNA_API_SECRET:}
+      webhook-secret: ${DEUNA_WEBHOOK_SECRET:}
+      point-of-sale: ${DEUNA_POINT_OF_SALE:ESPACIO-WEB}
 
 spring:
   datasource:

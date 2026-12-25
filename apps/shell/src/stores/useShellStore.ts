@@ -25,12 +25,16 @@ export interface NetworkSyncState {
 
 export interface ShellStoreState {
   authSession: AuthSessionState;
+  authProvider: "local" | "keycloak" | null;
+  walletBalanceCents: number | null;
+  walletPulseKey: number;
   filters: ShellFiltersState;
   selectedPropertyId: string | null;
   network: NetworkSyncState;
-  setAuthSession: (session: Partial<AuthSessionState>) => void;
+  setAuthSession: (session: Partial<AuthSessionState>, provider?: "local" | "keycloak" | null) => void;
   setAuthError: (message: string | null) => void;
   clearAuthSession: () => void;
+  setWalletBalanceCents: (cents: number | null, pulse?: boolean) => void;
   setSearchQuery: (searchQuery: string) => void;
   setEnvironmentFilter: (environmentFilter: EnvironmentFilter) => void;
   setOnlyVerified: (onlyVerified: boolean) => void;
@@ -69,6 +73,9 @@ function getInitialOnlineStatus(): boolean {
  */
 export const useShellStore = create<ShellStoreState>((set) => ({
   authSession: initialAuthSession,
+  authProvider: null,
+  walletBalanceCents: null,
+  walletPulseKey: 0,
   filters: initialFilters,
   selectedPropertyId: null,
   network: {
@@ -76,19 +83,26 @@ export const useShellStore = create<ShellStoreState>((set) => ({
     pendingMutationsCount: 0,
     lastSyncedAt: null,
   },
-  setAuthSession: (session) =>
+  setAuthSession: (session, provider) =>
     set((state) => ({
       authSession: {
         ...state.authSession,
         ...session,
         ...(session.isAuthenticated ? { lastAuthError: null } : {}),
       },
+      ...(provider !== undefined ? { authProvider: provider } : {}),
     })),
   setAuthError: (lastAuthError) =>
     set((state) => ({
       authSession: { ...state.authSession, lastAuthError },
     })),
-  clearAuthSession: () => set({ authSession: initialAuthSession }),
+  clearAuthSession: () =>
+    set({ authSession: initialAuthSession, authProvider: null, walletBalanceCents: null }),
+  setWalletBalanceCents: (cents, pulse = false) =>
+    set((state) => ({
+      walletBalanceCents: cents,
+      walletPulseKey: pulse ? state.walletPulseKey + 1 : state.walletPulseKey,
+    })),
   setSearchQuery: (searchQuery) =>
     set((state) => ({
       filters: { ...state.filters, searchQuery },
@@ -122,6 +136,9 @@ export const useShellStore = create<ShellStoreState>((set) => ({
 }));
 
 export const useAuthSession = () => useShellStore((s) => s.authSession);
+export const useAuthProvider = () => useShellStore((s) => s.authProvider);
+export const useWalletBalanceCents = () => useShellStore((s) => s.walletBalanceCents);
+export const useWalletPulseKey = () => useShellStore((s) => s.walletPulseKey);
 export const useShellFilters = () => useShellStore((s) => s.filters);
 export const useSelectedPropertyId = () => useShellStore((s) => s.selectedPropertyId);
 export const useNetworkSyncState = () => useShellStore((s) => s.network);

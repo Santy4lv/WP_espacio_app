@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import "@espacio/ui/tokens.css";
 import "@espacio/ui/espacio-tokens.css";
+import "./styles/espacio-shell.css";
 import App from "./App";
 import { AppStateProvider } from "./state/AppStateProvider";
 
